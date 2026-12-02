@@ -1,5 +1,5 @@
-"""Build the modern broccoli supplement in the same format as Sumerah's cleaned dataset.
-Recipes were written by Group 15 for this project (with AI drafting help, reviewed by Alyssa Tao),
+"""Build the modern broccoli supplement in the same format as cleaned dataset.
+Recipes were written by Group 15 for this project,
 so the group can share them. Output: broccoli_supplement.csv / .json, and a merged file.
 Usage: python make_broccoli_supplement.py <path to data/vegetable_recipes_cleaned.json>
 """
