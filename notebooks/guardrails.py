@@ -2,13 +2,13 @@
 Guardrails and input cleaning for the Group 15 Vegetable Recipe Chatbot.
 Author: Alyssa Tao
 
-HOW TO USE (Grace / Antony):
+HOW TO USE:
 Paste this whole cell into the RAG notebook AFTER the cell that loads `df`
 and AFTER the cell that defines `generator`, `RULES` and `format_recipes`.
-It replaces Grace's VEG_SYNONYMS / extract_keywords / retrieve / answer with
+It replaces VEG_SYNONYMS / extract_keywords / retrieve / answer with
 versions that add the guardrails below. The chat loop does not need to change.
 
-IMPORTANT: load Sumerah's data/vegetable_recipes_cleaned.csv (or .json) as `df`
+IMPORTANT: load data/vegetable_recipes_cleaned.csv (or .json) as `df`
 and keep its `keywords` column. Do NOT re-run the old line
 `df["keywords"] = df["ingredients"].apply(extract_keywords)`: Sumerah's keywords
 already handle old-cookbook wording (e.g. "red pepper" meaning cayenne).
@@ -90,7 +90,9 @@ def extract_keywords(text):
 # ---------------------------------------------------------------------------
 COOKING_WORDS = ["cook", "recipe", "make", "dinner", "lunch", "breakfast", "meal", "eat",
                  "bake", "roast", "fry", "boil", "soup", "salad", "dish", "use up",
-                 "substitute", "instead of", "replace", "have", "leftover", "vegetable"]
+                 "substitute", "instead", "replace", "swap", "have", "leftover", "vegetable",
+                 "oven", "temperature", "how long", "minutes", "mean", "cup", "spoon", "measure",
+                 "ingredient", "serve", "store", "keep", "safe", "step"]
 MEDICAL_WORDS = ["diabet", "calorie", "lose weight", "weight loss", "pregnan", "blood pressure",
                  "cholesterol", "keto", "medication", "medicine", "kidney", "nutrition",
                  "protein", "macros", "infant"]
@@ -230,7 +232,8 @@ def answer(question, past_turns=None):
 
     # A follow-up like "what can I use instead of butter?" has no vegetable;
     # if there is history, let the model answer it from the earlier recipes.
-    if kind in ("no_vegetable", "off_topic") and past_turns and any(w in q for w in COOKING_WORDS):
+    if kind in ("no_vegetable", "off_topic") and past_turns and (
+            any(w in q for w in COOKING_WORDS) or find_allergies(q)):
         kind = "follow_up"
 
     if kind == "off_topic":
