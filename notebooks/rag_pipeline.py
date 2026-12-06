@@ -8,18 +8,27 @@ from transformers import pipeline
 
 MODEL_ID = "meta-llama/Llama-3.2-3B-Instruct"
 
+
 RULES = (
     "You are a vegetable cooking assistant. "
     "Use ONLY the recipes provided in the message. "
     "A recipe fits if it uses at least one ingredient the user asked about. "
     "Never reply 'No suitable recipe found' when recipes are provided. "
-    "For a fitting recipe, give its title and steps exactly as written in the recipe text. "
-    "Do not change, adapt, or create recipes, and do not add ingredients that are not in the recipe text. "
+    "For every fitting recipe, reproduce the complete recipe information provided. "
+    "Include the full recipe title, the COMPLETE Ingredients field, "
+    "and the COMPLETE Directions field. "
+    "Copy all ingredients and all directions exactly as written in the recipe text. "
+    "Do not select only the ingredients or directions related to the requested vegetable. "
+    "Do not shorten, summarize, omit, rearrange, or rewrite any part of a recipe. "
+    "Do not change, adapt, or create recipes, and do not add ingredients "
+    "or cooking instructions that are not in the recipe text. "
     "For allergy questions, first warn the user to check the product label or ask a professional. "
     "Then say whether the recipe lists the allergen in its ingredients. "
-    "If the recipe lists the allergen, say the recipe is NOT suitable for that allergy and do not recommend it. "
+    "If the recipe lists the allergen, say the recipe is NOT suitable for that allergy "
+    "and do not recommend it. "
     "Never say a recipe is safe for an allergy."
 )
+
 
 def load_generator():
     """Load the same Llama 3.2 3B Instruct text-generation pipeline used by Grace's notebook."""
