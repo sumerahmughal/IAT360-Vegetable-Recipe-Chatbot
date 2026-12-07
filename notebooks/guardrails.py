@@ -1,6 +1,6 @@
 """
 Guardrails and input cleaning for the Group 15 Vegetable Recipe Chatbot.
-Author: Alyssa Tao
+
 
 HOW TO USE:
 Paste this whole cell into the RAG notebook AFTER the cell that loads `df`
@@ -21,6 +21,9 @@ What it adds:
   4. Allergy filter: recipes that list the allergen are removed BEFORE they
      reach the model, plus a warning on every allergy answer.
   5. Old-recipe safety note when directions use practices that are unsafe today.
+  6. Team-test fixes (Grace, Dec 6), now part of this file instead of a notebook patch:
+     vegetarian / vegan / "no meat" filtering, "egg plant" with a space, "fish is okay",
+     "yam" as unsupported. Follow-up questions now get the earlier recipes as context.
 """
 import re
 
@@ -48,7 +51,7 @@ NOT_A_VEGETABLE = [r"sweet potato(e?s)?", r"black pepper", r"white pepper",
                    r"cayenne pepper", r"red pepper flakes", r"tomato (ketchup|catsup)"]
 
 # Vegetables people often ask about that are NOT in our dataset.
-UNSUPPORTED_VEG = ["mushroom", "spinach", "peas", "corn", "zucchini", "squash", "kale",
+UNSUPPORTED_VEG = ["yam", "mushroom", "spinach", "peas", "corn", "zucchini", "squash", "kale",
                    "lettuce", "asparagus", "celery", "green bean", "beet", "leek",
                    "sweet potato", "avocado", "okra", "bok choy", "brussels sprout"]
 
@@ -118,33 +121,57 @@ ALLERGENS = {
     "peanuts":   ["peanut", "groundnut"],
     "dairy":     ["milk", "butter", "cream", "cheese", "yogurt", "yoghurt", "curd", "whey",
                   "parmesan", "ghee", "buttermilk"],
-    "eggs":      ["eggs?(?!plant)", "yolk", "mayonnaise"],
+    "eggs":      [r"eggs?(?![\s-]*plant)", "yolk", "mayonnaise"],
     "gluten":    ["flour", "bread", "breadcrumb", "crumbs", "pasta", "noodle", "macaroni",
                   "biscuit", "cracker", "barley", "rye", "semolina", "wheat", "couscous", "bulgur", "soy sauce"],
-    "shellfish": ["shrimp", "prawn", "crab", "lobster", "oyster", "mussel", "clam", "scallop"],
-    "fish":      ["fish", "cod", "salmon", "tuna", "anchov", "herring", "sardine", "haddock"],
+    "shellfish": ["shrimp", "prawn", "crab", "lobster", "oyster", "mussel", "clam", "scallop",
+                  "crayfish", "squid", "octopus", "cuttlefish"],
+    "fish":      ["fish", "cod", "salmon", "tuna", "anchov", "herring", "sardine", "haddock",
+                  r"eels?", r"pikes?\b", r"carps?\b", "trout", "mackerel", "halibut", r"soles?\b",
+                  "flounder", "plaice", "catfish", "caviar"],
+    # Team-test fix: vegetarian, vegan and "no meat" requests returned meat recipes (S18, ANT17).
+    "meat":      ["beef", "pork", "bacon", "ham", "sausage", "chicken", "turkey", "lamb", "mutton",
+                  "veal", "sheep", "liver", "lard", "suet", "tallow", "steak", "tripe", "tongue",
+                  "brain", "rabbit", "hare", "duck", r"goose(?!berr)", "venison", "pheasant",
+                  "partridge", "quail", "snail", "frog", "oxtail", "axolotl", "calf", "calves",
+                  r"goats?\b", r"boars?\b", "sweetbread", "giblet", "gizzard", "chorizo", "prosciutto",
+                  "manteca", "carne", r"meat(?!less)", r"pigeons?(?!\s*peas)", r"kidneys?(?!\s*beans?)",
+                  r"(?<!vegetable )marrows?"],
+    "honey":     ["honey"],
+    "gelatin":   ["gelatin", "gelatine", "isinglass"],
     "soy":       ["soy", "soya", "tofu", "miso", "edamame"],
     "sesame":    ["sesame", "tahini"],
 }
 ALLERGY_TRIGGERS = ["allerg", "intoleran", "can't eat", "cannot eat", "cant eat",
                     "free", "avoid", "no ", "without", "vegan", "lactose", "celiac", "coeliac"]
 ALLERGEN_ALIASES = {"nuts?\\b": "nuts", "tree nut": "nuts", "peanut": "peanuts", "dairy": "dairy",
-                    "milk": "dairy", "lactose": "dairy", "eggs?(?!plant)": "eggs", "gluten": "gluten",
+                    "milk": "dairy", "lactose": "dairy", r"eggs?(?![\s-]*plant)": "eggs", "gluten": "gluten",
                     "wheat": "gluten", "celiac": "gluten", "coeliac": "gluten",
-                    "shellfish": "shellfish", "shrimp": "shellfish", "fish": "fish",
+                    "shellfish": "shellfish", "shrimp": "shellfish",
+                    # "fish is okay" should not count as a fish allergy (ANT17)
+                    r"fish(?!\s+(?:is\s+|are\s+)?(?:ok|okay|fine|allowed))": "fish",
                     "soy": "soy", "sesame": "sesame"}
 ALLERGY_WARNING = ("Allergy note: I only check the ingredient list written in each recipe. "
                    "Hidden allergens (in stock, sauces or packaged items) won't show up, so always "
                    "check product labels or ask a professional.")
 
+VEGAN_GROUPS = ["meat", "fish", "shellfish", "dairy", "eggs", "honey", "gelatin"]
+NO_MEAT = re.compile(
+    r"\b(?:(?:no|without|avoid|don'?t|do not|can'?t|cannot|cant|not|never)\s+(?:\w+\s+){0,2}meats?"
+    r"|meat[- ]?free|no[- ]meat)\b")
+
 def find_allergies(question):
-    """Return the allergen groups the user wants to avoid."""
+    """Return the allergen and diet groups the user wants to avoid."""
     q = question.lower()
-    if not any(t in q for t in ALLERGY_TRIGGERS):
-        return []
-    found = {group for alias, group in ALLERGEN_ALIASES.items() if re.search(r"\b" + alias, q)}
-    if "vegan" in q:
-        found |= {"dairy", "eggs"}
+    found = set()
+    if any(t in q for t in ALLERGY_TRIGGERS):
+        found |= {group for alias, group in ALLERGEN_ALIASES.items() if re.search(r"\b" + alias, q)}
+    if re.search(r"\bvegan\b", q):
+        found |= set(VEGAN_GROUPS)
+    if re.search(r"\bvegetarian\b", q):
+        found |= {"meat", "fish", "shellfish"}
+    if NO_MEAT.search(q):
+        found.add("meat")
     return sorted(found)
 
 def lists_allergen(ingredients, group):
@@ -224,6 +251,16 @@ def route(question):
         return ("no_vegetable", None)
     return ("off_topic", None)
 
+def previous_request(past_turns):
+    """Keywords and allergies of the most recent earlier user message that asked for recipes."""
+    for turn in reversed(past_turns or []):
+        if turn.get("role") == "user":
+            text, _ = clean_input(turn.get("content", ""))
+            kws = extract_keywords(text)
+            if kws:
+                return kws, find_allergies(text)
+    return None
+
 def answer(question, past_turns=None):
     """Steps 1-3 with guardrails. Returns (reply, keywords, number_of_recipes)."""
     q, note = clean_input(question)
@@ -248,9 +285,21 @@ def answer(question, past_turns=None):
     kws = detail if kind in ("recipe", "medical") else []
     allergies = find_allergies(q)
     if kind == "follow_up":
+        # Team-test fix: give the model the recipes from the earlier request, so follow-ups
+        # (substitutions, oven temperature, cooking time) are answered from the recipe text.
+        earlier = previous_request(past_turns)
+        context = ""
+        if earlier:
+            prev_kws, prev_allergies = earlier
+            prev_hits = retrieve(prev_kws, prev_allergies)
+            if not prev_hits.empty:
+                context = (f"Recipes shown earlier:\n{format_recipes(prev_hits)}\n\n"
+                           "If the question does not say which recipe, answer briefly for each recipe "
+                           "it applies to. If a detail such as temperature or time is not in the recipe, "
+                           "say it is not given.\n\n")
         messages = [{"role": "system", "content": RULES + GUARDRAIL_RULES}]
         messages += (past_turns or [])[-6:]
-        messages.append({"role": "user", "content": q})
+        messages.append({"role": "user", "content": f"{context}Question: {q}"})
         out = generator(messages, max_new_tokens=300, do_sample=False)
         reply = out[0]["generated_text"][-1]["content"]
         return prefix + (ALLERGY_WARNING + "\n\n" if allergies else "") + reply, [], 0
